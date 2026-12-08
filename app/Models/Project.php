@@ -19,7 +19,7 @@ class Project extends Model
 {
     protected $fillable = ['name'];
 
-    public function routeSegment(): EncodedParameter
+    public function getNameForRoute(): EncodedParameter
     {
         return new EncodedParameter(rawurlencode($this->name));
     }

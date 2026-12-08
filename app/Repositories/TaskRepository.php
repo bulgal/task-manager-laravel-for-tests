@@ -2,6 +2,7 @@
 
 namespace App\Repositories;
 
+use App\Exceptions\PersistenceException;
 use App\Models\Project;
 use App\Models\Task;
 use Illuminate\Database\Eloquent\Collection;
@@ -23,7 +24,6 @@ class TaskRepository
 
     public function create(Project $project, string $name): void
     {
-        throw new PersistenceException('The task insert was not confirmed.');
         DB::transaction(function () use ($project, $name): void {
             $locked = $this->lockProject($project);
             $task = $locked->tasks()->create([
@@ -43,7 +43,7 @@ class TaskRepository
             $locked = $this->lockProject($project);
             $task = $this->requireTask($locked, $id);
 
-            if ($task->name !== $name && ! $task->update(['name' => $name])) {
+            if ($task->name !== $name && !$task->update(['name' => $name])) {
                 throw new PersistenceException('The task rename was not confirmed.');
             }
 
@@ -55,28 +55,41 @@ class TaskRepository
     {
         DB::transaction(function () use ($project, $id): void {
             $locked = $this->lockProject($project);
-            if (! $this->requireTask($locked, $id)->delete()) {
+            $task = $this->requireTask($locked, $id);
+            if (!$task->delete()) {
                 throw new PersistenceException('The task deletion was not confirmed.');
             }
 
-            $this->savePositions($this->ordered($locked));
+            $locked->tasks()->where('priority', '>', $task->priority)->decrement('priority');
         });
     }
 
-    public function reorder(Project $project, array $ids): void
+    public function reorder(Project $project, int $id, int $position): void
     {
-        DB::transaction(function () use ($project, $ids): void {
+        DB::transaction(function () use ($project, $id, $position): void {
             $locked = $this->lockProject($project);
-            $tasks = $this->ordered($locked)->keyBy('id');
+            $task = $this->requireTask($locked, $id);
+            $from = $task->priority;
 
-            if (count($ids) !== $tasks->count() || count(array_unique($ids)) !== count($ids)
-                || array_diff($ids, $tasks->modelKeys())) {
+            if ($position < 1 || $position > $locked->tasks()->count()) {
                 throw ValidationException::withMessages([
-                    'ids' => 'The task list changed. Reload the saved list and try again.',
+                    'position' => 'The task position is outside the current list.',
                 ]);
             }
 
-            $this->savePositions(array_map(fn (int $id): Task => $tasks->get($id), $ids));
+            if ($from === $position) {
+                return;
+            }
+
+            if ($from < $position) {
+                $locked->tasks()->whereBetween('priority', [$from + 1, $position])->decrement('priority');
+            } else {
+                $locked->tasks()->whereBetween('priority', [$position, $from - 1])->increment('priority');
+            }
+
+            if (!$task->update(['priority' => $position])) {
+                throw new PersistenceException('The task priority save was not confirmed.');
+            }
         });
     }
 
@@ -90,18 +103,5 @@ class TaskRepository
     {
         return $this->find($project, $id)
             ?? throw new ModelNotFoundException('Task not found in this project.');
-    }
-
-    private function savePositions(iterable $tasks): void
-    {
-        $priority = 1;
-
-        foreach ($tasks as $task) {
-            if ($task->priority !== $priority && ! $task->update(['priority' => $priority])) {
-                throw new PersistenceException('The task priority save was not confirmed.');
-            }
-
-            $priority++;
-        }
     }
 }

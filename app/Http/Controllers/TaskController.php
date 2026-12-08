@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\PersistenceException;
 use App\Models\Project;
 use App\Models\Task;
-use App\Repositories\PersistenceException;
 use App\Repositories\ProjectRepository;
 use App\Repositories\TaskRepository;
 use Illuminate\Contracts\View\View;
@@ -19,120 +19,97 @@ class TaskController extends Controller
     public function __construct(
         private readonly ProjectRepository $projectsRepository,
         private readonly TaskRepository $tasksRepository,
-    ) {}
+    ) {
+    }
 
-    public function home(Request $request): RedirectResponse|Response
+    public function home(): RedirectResponse|Response
     {
         $project = $this->projectsRepository->default();
 
         if ($project === null) {
-            abort_if($request->expectsJson(), 404, 'No projects are available.');
-
             return response()->view('tasks', [
                 'active' => null,
                 'notification' => 'No projects are available.',
-            ], 404);
+            ], Response::HTTP_NOT_FOUND);
         }
 
-        return to_route('projects.show', $project->routeSegment());
+        return to_route('projects.show', $project->getNameForRoute());
     }
 
-    public function index(string $project): View
+    public function index(Project $project): View
     {
-        $active = $this->requireProject($project);
-
         return view('tasks', [
-            'active' => $active,
+            'active' => $project,
             'projects' => $this->projectsRepository->all(),
-            'tasks' => $this->tasksRepository->ordered($active),
+            'tasks' => $this->tasksRepository->ordered($project),
         ]);
     }
 
-    public function store(Request $request, string $project): RedirectResponse|JsonResponse
+    public function store(Request $request, Project $project): RedirectResponse|JsonResponse
     {
-        $active = $this->requireProject($project);
         $name = $this->validatedName($request);
 
         try {
-            $this->tasksRepository->create($active, $name);
+            $this->tasksRepository->create($project, $name);
         } catch (PersistenceException|PDOException $exception) {
-            $response = $this->taskWriteErrorResponse($request, $active, $exception, 'The task could not be created.');
+            $response = $this->taskWriteErrorResponse($request, $project, $exception, 'The task could not be created.');
 
             return $response instanceof RedirectResponse ? $response->withInput(['name' => $name]) : $response;
         }
 
-        return to_route('projects.show', $active->routeSegment());
+        return to_route('projects.show', $project->getNameForRoute());
     }
 
-    public function edit(string $project, int $task): View
+    public function update(Request $request, Project $project, int $task): RedirectResponse|JsonResponse
     {
-        $active = $this->requireProject($project);
-
-        return view('edit-task', ['active' => $active, 'task' => $this->requireTask($active, $task)]);
-    }
-
-    public function update(Request $request, string $project, int $task): RedirectResponse|JsonResponse
-    {
-        $active = $this->requireProject($project);
-        $this->requireTask($active, $task);
+        $this->requireTask($project, $task);
         $name = $this->validatedName($request);
 
         try {
-            $savedName = $this->tasksRepository->rename($active, $task, $name);
+            $savedName = $this->tasksRepository->rename($project, $task, $name);
         } catch (PersistenceException|PDOException $exception) {
-            return $this->taskWriteErrorResponse($request, $active, $exception, 'The task could not be renamed.');
+            return $this->taskWriteErrorResponse($request, $project, $exception, 'The task could not be renamed.');
         }
 
         if ($request->expectsJson()) {
             return response()->json(['name' => $savedName]);
         }
 
-        return to_route('projects.show', $active->routeSegment());
+        return to_route('projects.show', $project->getNameForRoute());
     }
 
-    public function destroy(Request $request, string $project, int $task): RedirectResponse|JsonResponse
+    public function destroy(Request $request, Project $project, int $task): RedirectResponse|JsonResponse
     {
-        $active = $this->requireProject($project);
 
         try {
-            $this->tasksRepository->delete($active, $task);
+            $this->tasksRepository->delete($project, $task);
         } catch (PersistenceException|PDOException $exception) {
-            return $this->taskWriteErrorResponse($request, $active, $exception, 'The task could not be deleted.');
+            return $this->taskWriteErrorResponse($request, $project, $exception, 'The task could not be deleted.');
         }
 
-        return to_route('projects.show', $active->routeSegment());
+        return to_route('projects.show', $project->getNameForRoute());
     }
 
-    public function reorder(Request $request, string $project): RedirectResponse|JsonResponse|Response
+    public function reorder(Request $request, Project $project): RedirectResponse|JsonResponse|Response
     {
-        $active = $this->requireProject($project);
         $order = $request->validate([
-            'ids' => ['required', 'array', 'list'],
-            'ids.*' => ['required', 'integer', 'min:1', 'distinct'],
+            'task_id' => ['required', 'integer', 'min:1'],
+            'position' => ['required', 'integer', 'min:1'],
         ]);
 
-
         try {
-            $this->tasksRepository->reorder($active, $order['ids']);
+            $this->tasksRepository->reorder($project, (int) $order['task_id'], (int) $order['position']);
         } catch (PersistenceException|PDOException $exception) {
-            return $this->taskWriteErrorResponse($request, $active, $exception, 'The task order could not be saved.');
+            return $this->taskWriteErrorResponse($request, $project, $exception, 'The task order could not be saved.');
         }
 
         return response()->noContent();
     }
 
-    private function requireProject(string $name): Project
-    {
-        $project = $this->projectsRepository->find($name);
-        abort_if($project === null, 404, 'Project not found.');
-
-        return $project;
-    }
-
     private function requireTask(Project $project, int $id): Task
     {
         $task = $this->tasksRepository->find($project, $id);
-        abort_if($task === null, 404, 'Task not found in this project.');
+        abort_if($task === null, Response::HTTP_NOT_FOUND, 'Task not found in this project.');
 
         return $task;
     }
@@ -146,8 +123,8 @@ class TaskController extends Controller
         report($exception);
 
         return $request->expectsJson()
-            ? response()->json(['message' => $message], 500)
-            : to_route('projects.show', $project->routeSegment(), 303)->with('notification', $message);
+            ? response()->json(['message' => $message], Response::HTTP_INTERNAL_SERVER_ERROR)
+            : to_route('projects.show', $project->getNameForRoute(), Response::HTTP_SEE_OTHER)->with('notification', $message);
     }
 
     private function validatedName(Request $request): string

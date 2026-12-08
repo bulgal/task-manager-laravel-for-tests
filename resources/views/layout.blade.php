@@ -9,15 +9,14 @@
     <link rel="stylesheet" href="{{ asset('tasks.css') . '?v=' . filemtime(public_path('tasks.css')) }}">
     @stack('scripts')
 </head>
-<body>
+<body class="bg-body-tertiary px-3 py-3 py-sm-5">
     @php($popupMessage = $notification ?? session('notification') ?? $errors->first())
-    <div id="error-popup" class="alert alert-danger shadow error-popup" @if ($popupMessage === '') hidden @endif>
+    <div id="error-popup" class="alert alert-danger fixed-top mx-auto mt-3 shadow text-break error-popup" @if ($popupMessage === '') hidden @endif>
         <span id="error-popup-message" role="alert">{{ $popupMessage }}</span>
         <a id="reload-saved-list" class="alert-link ms-2" href="{{ url()->current() }}" hidden>Reload saved list</a>
-        <button id="dismiss-error-popup" class="btn-close ms-2" type="button" aria-label="Dismiss error" hidden></button>
+        <button id="dismiss-error-popup" class="btn-close ms-2 align-middle" type="button" aria-label="Dismiss error" hidden></button>
     </div>
-    <main class="container workspace">
-        <p class="brand">Task Manager</p>
+    <main class="container workspace bg-body border rounded p-3 p-sm-4">
         @yield('content')
     </main>
 </body>

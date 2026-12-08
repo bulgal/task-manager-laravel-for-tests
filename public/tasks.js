@@ -1,11 +1,45 @@
-const projectPicker = document.querySelector('#project-picker');
-const list = document.querySelector('#task-list');
-const status = document.querySelector('#order-status');
 const popup = document.querySelector('#error-popup');
 const popupMessage = document.querySelector('#error-popup-message');
 const reloadSavedList = document.querySelector('#reload-saved-list');
-let dragged = null;
-let saving = false;
+const orderErrorKey = 'order-error:' + location.pathname;
+const taskList = document.querySelector('#task-list');
+
+const HTTP_NO_CONTENT = 204;
+const HTTP_NOT_FOUND = 404;
+const HTTP_UNPROCESSABLE_ENTITY = 422;
+
+setupErrorPopup();
+setupProjectPicker();
+taskList.querySelectorAll('.inline-task-form').forEach(setupTaskEditor);
+setupTaskOrdering(taskList);
+
+function sendJson(url, method, data) {
+    return fetch(url, {
+        method,
+        headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+        },
+        body: JSON.stringify(data),
+    });
+}
+
+function responseMessage(result, fallback) {
+    return typeof result?.message === 'string' && result.message.trim() ? result.message : fallback;
+}
+
+function setupErrorPopup() {
+    const dismissPopup = document.querySelector('#dismiss-error-popup');
+    dismissPopup.hidden = false;
+    dismissPopup.addEventListener('click', hideErrorPopup);
+
+    const savedError = sessionStorage.getItem(orderErrorKey);
+    if (savedError) {
+        sessionStorage.removeItem(orderErrorKey);
+        showErrorPopup(savedError);
+    }
+}
 
 function hideErrorPopup() {
     popup.hidden = true;
@@ -13,23 +47,29 @@ function hideErrorPopup() {
     reloadSavedList.hidden = true;
 }
 
-const dismissPopup = document.querySelector('#dismiss-error-popup');
-dismissPopup.hidden = false;
-dismissPopup.addEventListener('click', hideErrorPopup);
-
 function showErrorPopup(message, offerReload = false) {
     popup.hidden = false;
     reloadSavedList.hidden = !offerReload;
     popupMessage.textContent = message;
 }
 
-async function showResponseError(response, fallback, offerReload = false) {
-    const result = await response?.json().catch(() => null);
-    const message = typeof result?.message === 'string' && result.message.trim() ? result.message : fallback;
-    showErrorPopup(message, offerReload);
+function setupProjectPicker() {
+    const projectPicker = document.querySelector('#project-picker');
+
+    document.addEventListener('click', (event) => {
+        if (!projectPicker.contains(event.target)) projectPicker.open = false;
+    });
+
+    projectPicker.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || !projectPicker.open) return;
+
+        projectPicker.open = false;
+        projectPicker.querySelector('summary').focus();
+    });
 }
 
-for (const form of list.querySelectorAll('.inline-task-form')) {
+function setupTaskEditor(form) {
+    const renameError = 'The name could not be confirmed. Try saving again.';
     const row = form.closest('.task');
     const name = row.querySelector('.task-name');
     const edit = row.querySelector('[data-edit-task]');
@@ -53,11 +93,8 @@ for (const form of list.querySelectorAll('.inline-task-form')) {
         }
     }
 
-    edit.addEventListener('click', (event) => {
-        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        setEditing(true);
-    });
+    edit.hidden = false;
+    edit.addEventListener('click', () => setEditing(true));
     cancel.addEventListener('click', () => setEditing(false));
 
     form.addEventListener('submit', async (event) => {
@@ -69,41 +106,28 @@ for (const form of list.querySelectorAll('.inline-task-form')) {
         input.removeAttribute('aria-invalid');
         hideErrorPopup();
 
-        let failure;
         try {
-            const response = await fetch(form.action, {
-                method: 'PATCH',
-                headers: {
-                    Accept: 'application/json',
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': form.elements.namedItem('_token').value,
-                },
-                body: JSON.stringify({ name: input.value }),
-            });
-
-            if (response.status === 422) {
-                const result = await response.json();
-                const message = result.errors?.name?.[0];
-                if (message) {
-                    feedback.textContent = message;
-                    input.setAttribute('aria-invalid', 'true');
-                    showErrorPopup(message);
-                    return;
-                }
-            }
+            const response = await sendJson(form.action, 'PATCH', { name: input.value });
+            const result = await response.json();
 
             if (!response.ok) {
-                failure = response;
-                throw new Error('Rename failed');
+                const nameError = response.status === HTTP_UNPROCESSABLE_ENTITY && result?.errors?.name?.[0];
+                if (nameError) {
+                    feedback.textContent = nameError;
+                    input.setAttribute('aria-invalid', 'true');
+                }
+                showErrorPopup(nameError || responseMessage(result, renameError));
+                return;
             }
 
-            const result = await response.json();
-            if (typeof result.name !== 'string') throw new Error('Missing saved name');
-
+            if (typeof result?.name !== 'string') {
+                showErrorPopup(renameError);
+                return;
+            }
             name.textContent = result.name;
             setEditing(false);
         } catch {
-            await showResponseError(failure, 'The name could not be confirmed. Try saving again.');
+            showErrorPopup(renameError);
         } finally {
             input.readOnly = submit.disabled = cancel.disabled = false;
             if (!form.hidden) input.focus();
@@ -111,95 +135,101 @@ for (const form of list.querySelectorAll('.inline-task-form')) {
     });
 }
 
-document.addEventListener('click', (event) => {
-    if (!projectPicker.contains(event.target)) projectPicker.open = false;
-});
+function setupTaskOrdering(list) {
+    const status = document.querySelector('#order-status');
+    let dragged = null;
+    let saving = false;
 
-projectPicker.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || !projectPicker.open) return;
-
-    projectPicker.open = false;
-    projectPicker.querySelector('summary').focus();
-});
-
-function clearDropMarker() {
-    list.querySelector('.drop-target')?.classList.remove('drop-target');
-}
-
-list.addEventListener('dragstart', (event) => {
-    if (saving || !event.target.matches('.handle')) {
-        event.preventDefault();
-        return;
+    function clearDropMarker() {
+        list.querySelector('.drop-target')?.classList.remove('drop-target');
     }
 
-    dragged = event.target.closest('.task');
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', dragged.dataset.id);
-    dragged.classList.add('dragging');
-});
-
-list.addEventListener('dragover', (event) => {
-    const target = event.target.closest('.task');
-    clearDropMarker();
-    if (!dragged || !target || target === dragged) return;
-
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-    target.classList.add('drop-target');
-});
-
-list.addEventListener('dragend', () => {
-    dragged?.classList.remove('dragging');
-    dragged = null;
-    clearDropMarker();
-});
-
-list.addEventListener('drop', async (event) => {
-    const target = event.target.closest('.task');
-    if (!dragged || !target || target === dragged) return;
-
-    event.preventDefault();
-    clearDropMarker();
-    const previous = [...list.children];
-    const movingDown = previous.indexOf(dragged) < previous.indexOf(target);
-
-    if (movingDown) {
-        target.after(dragged);
-    } else {
-        target.before(dragged);
-    }
-    dragged.classList.remove('dragging');
-    dragged = null;
-    saving = true;
-    hideErrorPopup();
-    status.textContent = 'Saving order';
-    list.setAttribute('aria-busy', 'true');
-
-    let failure;
-    try {
-        const rows = [...list.children];
-        const response = await fetch(list.dataset.orderUrl, {
-            method: 'PUT',
-            headers: {
-                Accept: 'application/json',
-                'Content-Type': 'application/json',
-                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-            },
-            body: JSON.stringify({ ids: rows.map((row) => row.dataset.id) }),
-        });
-
-        if (response.status !== 204) {
-            failure = response;
-            throw new Error('Order save failed');
+    list.addEventListener('dragstart', (event) => {
+        if (saving || !event.target.matches('.handle')) {
+            event.preventDefault();
+            return;
         }
 
-        status.textContent = 'Order saved';
-    } catch {
+        dragged = event.target.closest('.task');
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', dragged.dataset.id);
+        dragged.classList.add('dragging');
+    });
+
+    list.addEventListener('dragover', (event) => {
+        const target = event.target.closest('.task');
+        clearDropMarker();
+        if (!dragged || !target || target === dragged) return;
+
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        target.classList.add('drop-target');
+    });
+
+    list.addEventListener('dragend', () => {
+        dragged?.classList.remove('dragging');
+        dragged = null;
+        clearDropMarker();
+    });
+
+    list.addEventListener('drop', async (event) => {
+        const target = event.target.closest('.task');
+        if (!dragged || !target || target === dragged) return;
+
+        event.preventDefault();
+        clearDropMarker();
+        const previous = [...list.children];
+        const movedTask = dragged;
+        const movingDown = previous.indexOf(dragged) < previous.indexOf(target);
+
+        if (movingDown) {
+            target.after(dragged);
+        } else {
+            target.before(dragged);
+        }
+        dragged.classList.remove('dragging');
+        dragged = null;
+        await saveOrder(movedTask, previous);
+    });
+
+    async function saveOrder(movedTask, previous) {
+        saving = true;
+        hideErrorPopup();
+        status.textContent = 'Saving order';
+        list.setAttribute('aria-busy', 'true');
+
+        const fallback = 'The task order could not be saved.';
+        try {
+            const position = [...list.children].indexOf(movedTask) + 1;
+            const response = await sendJson(list.dataset.orderUrl, 'PUT', {
+                task_id: Number(movedTask.dataset.id),
+                position,
+            });
+
+            if (response.status === HTTP_NO_CONTENT) {
+                status.textContent = 'Order saved';
+                return;
+            }
+
+            if (response.status === HTTP_NOT_FOUND || response.status === HTTP_UNPROCESSABLE_ENTITY) {
+                sessionStorage.setItem(orderErrorKey, 'The task list changed. The saved list has been reloaded.');
+                window.location.reload();
+                return;
+            }
+
+            const result = await response.json().catch(() => null);
+            restoreOrder(previous, responseMessage(result, fallback));
+        } catch {
+            restoreOrder(previous, fallback);
+        } finally {
+            saving = false;
+            list.removeAttribute('aria-busy');
+        }
+    }
+
+    function restoreOrder(previous, message) {
         list.append(...previous);
         status.textContent = '';
-        await showResponseError(failure, 'The task order could not be saved.', true);
-    } finally {
-        saving = false;
-        list.removeAttribute('aria-busy');
+        showErrorPopup(message, true);
     }
-});
+}

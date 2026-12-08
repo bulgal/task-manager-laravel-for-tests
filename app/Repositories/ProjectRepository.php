@@ -2,6 +2,7 @@
 
 namespace App\Repositories;
 
+use App\Exceptions\PersistenceException;
 use App\Models\Project;
 use Illuminate\Database\Eloquent\Collection;
 
@@ -26,7 +27,7 @@ class ProjectRepository
     {
         $project = Project::query()->firstOrCreate(['name' => $name]);
 
-        if (! $project->exists) {
+        if (!$project->exists) {
             throw new PersistenceException('The project insert was not confirmed.');
         }
     }
