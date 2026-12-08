@@ -96,10 +96,17 @@ class TaskController extends Controller
         $order = $request->validate([
             'task_id' => ['required', 'integer', 'min:1'],
             'position' => ['required', 'integer', 'min:1'],
+            'previous_order' => ['required', 'array', 'list'],
+            'previous_order.*' => ['required', 'integer', 'min:1'],
         ]);
 
         try {
-            $this->tasksRepository->reorder($project, (int) $order['task_id'], (int) $order['position']);
+            $this->tasksRepository->reorder(
+                $project,
+                (int) $order['task_id'],
+                (int) $order['position'],
+                array_map('intval', $order['previous_order']),
+            );
         } catch (PersistenceException|PDOException $exception) {
             return $this->taskWriteErrorResponse($request, $project, $exception, UiText::TASK_ORDER_SAVE_FAILED);
         }

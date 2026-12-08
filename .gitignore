@@ -1,6 +1,6 @@
 *.log
 .DS_Store
-.env
+!/.env
 .env.backup
 .env.production
 .phpactor.json
@@ -21,6 +21,7 @@
 /storage/*.key
 /storage/pail
 /vendor
+/task-manager.zip
 _ide_helper.php
 Homestead.json
 Homestead.yaml

@@ -8,6 +8,7 @@ use App\Models\Task;
 use App\Support\UiText;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -20,7 +21,7 @@ class TaskRepository
 
     public function ordered(Project $project): Collection
     {
-        return $project->tasks()->orderBy('priority')->orderBy('id')->get();
+        return $this->orderedTasks($project)->get();
     }
 
     public function find(Project $project, int $id): ?Task
@@ -70,19 +71,27 @@ class TaskRepository
         });
     }
 
-    public function reorder(Project $project, int $id, int $position): void
+    /** @param list<int> $previousOrder */
+    public function reorder(Project $project, int $id, int $position, array $previousOrder): void
     {
-        DB::transaction(function () use ($project, $id, $position): void {
+        DB::transaction(function () use ($project, $id, $position, $previousOrder): void {
             $locked = $this->lockProject($project);
             $task = $this->requireTask($locked, $id);
-            $from = $task->priority;
+            $currentOrder = $this->orderedTasks($locked)->pluck('id')->all();
 
-            if ($position < 1 || $position > $locked->tasks()->count()) {
+            if ($previousOrder !== $currentOrder) {
+                throw ValidationException::withMessages([
+                    'previous_order' => UiText::TASK_ORDER_CHANGED,
+                ]);
+            }
+
+            if ($position < 1 || $position > count($currentOrder)) {
                 throw ValidationException::withMessages([
                     'position' => UiText::TASK_POSITION_OUT_OF_RANGE,
                 ]);
             }
 
+            $from = $task->priority;
             if ($from === $position) {
                 return;
             }
@@ -97,6 +106,11 @@ class TaskRepository
                 throw new PersistenceException(self::TASK_PRIORITY_SAVE_UNCONFIRMED);
             }
         });
+    }
+
+    private function orderedTasks(Project $project): HasMany
+    {
+        return $project->tasks()->orderBy('priority')->orderBy('id');
     }
 
     private function lockProject(Project $project): Project

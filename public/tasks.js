@@ -206,8 +206,9 @@ function setupTaskOrdering(list) {
         try {
             const position = [...list.children].indexOf(movedTask) + 1;
             const response = await sendJson(list.dataset.orderUrl, 'PUT', {
-                task_id: Number(movedTask.dataset.id),
+                task_id: movedTask.dataset.id,
                 position,
+                previous_order: previous.map((task) => task.dataset.id),
             });
 
             if (response.status === HTTP_NO_CONTENT) {

@@ -12,6 +12,7 @@ final class UiText
     public const TASK_RENAME_FAILED = 'The task could not be renamed.';
     public const TASK_DELETE_FAILED = 'The task could not be deleted.';
     public const TASK_ORDER_SAVE_FAILED = 'The task order could not be saved.';
+    public const TASK_ORDER_CHANGED = 'The task list changed. Reload the saved list and try again.';
     public const TASK_POSITION_OUT_OF_RANGE = 'The task position is outside the current list.';
 
     public const APP_TITLE = 'Task Manager';
