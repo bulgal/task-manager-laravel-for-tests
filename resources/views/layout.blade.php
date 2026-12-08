@@ -10,6 +10,12 @@
     @stack('scripts')
 </head>
 <body>
+    @php($popupMessage = $notification ?? session('notification') ?? $errors->first())
+    <div id="error-popup" class="alert alert-danger shadow error-popup" @if ($popupMessage === '') hidden @endif>
+        <span id="error-popup-message" role="alert">{{ $popupMessage }}</span>
+        <a id="reload-saved-list" class="alert-link ms-2" href="{{ url()->current() }}" hidden>Reload saved list</a>
+        <button id="dismiss-error-popup" class="btn-close ms-2" type="button" aria-label="Dismiss error" hidden></button>
+    </div>
     <main class="container workspace">
         <p class="brand">Task Manager</p>
         @yield('content')

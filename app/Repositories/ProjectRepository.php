@@ -7,14 +7,14 @@ use Illuminate\Database\Eloquent\Collection;
 
 class ProjectRepository
 {
-    public function default(): Project
+    public function default(): ?Project
     {
-        return Project::query()->where('name', 'General')->firstOrFail();
+        return Project::query()->orderBy('id')->first();
     }
 
-    public function find(int $id): Project
+    public function find(string $name): ?Project
     {
-        return Project::query()->findOrFail($id);
+        return Project::query()->where('name', $name)->first();
     }
 
     public function all(): Collection
@@ -24,6 +24,10 @@ class ProjectRepository
 
     public function ensureExists(string $name): void
     {
-        Project::query()->firstOrCreate(['name' => $name]);
+        $project = Project::query()->firstOrCreate(['name' => $name]);
+
+        if (! $project->exists) {
+            throw new PersistenceException('The project insert was not confirmed.');
+        }
     }
 }

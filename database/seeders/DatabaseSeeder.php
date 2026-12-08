@@ -7,9 +7,9 @@ use Illuminate\Database\Seeder;
 
 class DatabaseSeeder extends Seeder
 {
-    public function run(ProjectRepository $projects): void
+    public function run(ProjectRepository $projectsRepository): void
     {
-        $projects->ensureExists('General');
-        $projects->ensureExists('Work');
+        $projectsRepository->ensureExists('Personal');
+        $projectsRepository->ensureExists('Work');
     }
 }

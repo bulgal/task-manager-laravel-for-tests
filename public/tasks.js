@@ -1,9 +1,33 @@
 const projectPicker = document.querySelector('#project-picker');
 const list = document.querySelector('#task-list');
-const error = document.querySelector('#order-error');
 const status = document.querySelector('#order-status');
+const popup = document.querySelector('#error-popup');
+const popupMessage = document.querySelector('#error-popup-message');
+const reloadSavedList = document.querySelector('#reload-saved-list');
 let dragged = null;
 let saving = false;
+
+function hideErrorPopup() {
+    popup.hidden = true;
+    popupMessage.textContent = '';
+    reloadSavedList.hidden = true;
+}
+
+const dismissPopup = document.querySelector('#dismiss-error-popup');
+dismissPopup.hidden = false;
+dismissPopup.addEventListener('click', hideErrorPopup);
+
+function showErrorPopup(message, offerReload = false) {
+    popup.hidden = false;
+    reloadSavedList.hidden = !offerReload;
+    popupMessage.textContent = message;
+}
+
+async function showResponseError(response, fallback, offerReload = false) {
+    const result = await response?.json().catch(() => null);
+    const message = typeof result?.message === 'string' && result.message.trim() ? result.message : fallback;
+    showErrorPopup(message, offerReload);
+}
 
 for (const form of list.querySelectorAll('.inline-task-form')) {
     const row = form.closest('.task');
@@ -13,7 +37,7 @@ for (const form of list.querySelectorAll('.inline-task-form')) {
     const input = form.elements.namedItem('name');
     const cancel = form.querySelector('[type="button"]');
     const submit = form.querySelector('[type="submit"]');
-    const feedback = form.querySelector('[role="alert"]');
+    const feedback = form.querySelector('[data-name-error]');
 
     function setEditing(editing) {
         form.hidden = !editing;
@@ -43,7 +67,9 @@ for (const form of list.querySelectorAll('.inline-task-form')) {
         input.readOnly = submit.disabled = cancel.disabled = true;
         feedback.textContent = '';
         input.removeAttribute('aria-invalid');
+        hideErrorPopup();
 
+        let failure;
         try {
             const response = await fetch(form.action, {
                 method: 'PATCH',
@@ -61,11 +87,15 @@ for (const form of list.querySelectorAll('.inline-task-form')) {
                 if (message) {
                     feedback.textContent = message;
                     input.setAttribute('aria-invalid', 'true');
+                    showErrorPopup(message);
                     return;
                 }
             }
 
-            if (!response.ok) throw new Error('Rename failed');
+            if (!response.ok) {
+                failure = response;
+                throw new Error('Rename failed');
+            }
 
             const result = await response.json();
             if (typeof result.name !== 'string') throw new Error('Missing saved name');
@@ -73,7 +103,7 @@ for (const form of list.querySelectorAll('.inline-task-form')) {
             name.textContent = result.name;
             setEditing(false);
         } catch {
-            feedback.textContent = 'The name could not be confirmed. Try saving again.';
+            await showResponseError(failure, 'The name could not be confirmed. Try saving again.');
         } finally {
             input.readOnly = submit.disabled = cancel.disabled = false;
             if (!form.hidden) input.focus();
@@ -141,10 +171,11 @@ list.addEventListener('drop', async (event) => {
     dragged.classList.remove('dragging');
     dragged = null;
     saving = true;
-    error.hidden = true;
+    hideErrorPopup();
     status.textContent = 'Saving order';
     list.setAttribute('aria-busy', 'true');
 
+    let failure;
     try {
         const rows = [...list.children];
         const response = await fetch(list.dataset.orderUrl, {
@@ -157,18 +188,16 @@ list.addEventListener('drop', async (event) => {
             body: JSON.stringify({ ids: rows.map((row) => row.dataset.id) }),
         });
 
-        if (response.status !== 204) throw new Error('Order save failed');
+        if (response.status !== 204) {
+            failure = response;
+            throw new Error('Order save failed');
+        }
 
-        rows.forEach((row, index) => {
-            const priority = row.querySelector('.priority');
-            priority.textContent = index + 1;
-            priority.setAttribute('aria-label', 'Priority ' + (index + 1));
-        });
         status.textContent = 'Order saved';
     } catch {
         list.append(...previous);
         status.textContent = '';
-        error.hidden = false;
+        await showResponseError(failure, 'The task order could not be saved.', true);
     } finally {
         saving = false;
         list.removeAttribute('aria-busy');

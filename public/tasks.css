@@ -158,7 +158,6 @@ h2 { margin: 0; font-size: 1.25rem; }
 
 .task-name { flex: 1; }
 .inline-task-form { flex: 1; min-width: 0; }
-.inline-task-form [role="alert"]:empty { display: none; }
 .task [hidden] { display: none; }
 .task-icon {
     display: inline-block;
@@ -174,12 +173,19 @@ h2 { margin: 0; font-size: 1.25rem; }
 .handle .task-icon { pointer-events: none; }
 .dragging { opacity: .5; }
 .drop-target { outline: 2px solid var(--bs-primary); outline-offset: -2px; }
-.priority {
-    background: var(--palette-apricot);
-    color: var(--bs-body-color);
-    font-variant-numeric: tabular-nums;
+
+.error-popup {
+    position: fixed;
+    z-index: 1080;
+    inset-block-start: 1rem;
+    inset-inline: 1rem;
+    width: fit-content;
+    max-width: min(32rem, calc(100% - 2rem));
+    margin-inline: auto;
+    overflow-wrap: anywhere;
 }
-#order-error p { margin-bottom: .25rem; }
+
+#dismiss-error-popup { vertical-align: middle; }
 
 .workspace :is(a, button, input, summary):focus-visible {
     outline: 2px solid var(--bs-primary);

@@ -5,6 +5,7 @@ namespace App\Repositories;
 use App\Models\Project;
 use App\Models\Task;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -15,32 +16,49 @@ class TaskRepository
         return $project->tasks()->orderBy('priority')->orderBy('id')->get();
     }
 
-    public function find(Project $project, int $id): Task
+    public function find(Project $project, int $id): ?Task
     {
-        return $project->tasks()->findOrFail($id);
+        return $project->tasks()->find($id);
     }
 
     public function create(Project $project, string $name): void
     {
+        throw new PersistenceException('The task insert was not confirmed.');
         DB::transaction(function () use ($project, $name): void {
             $locked = $this->lockProject($project);
-            $locked->tasks()->create([
+            $task = $locked->tasks()->create([
                 'name' => $name,
                 'priority' => (int) $locked->tasks()->max('priority') + 1,
             ]);
+
+            if (!$task->exists) {
+                throw new PersistenceException('The task insert was not confirmed.');
+            }
         });
     }
 
-    public function rename(Project $project, int $id, string $name): void
+    public function rename(Project $project, int $id, string $name): string
     {
-        $this->find($project, $id)->update(['name' => $name]);
+        return DB::transaction(function () use ($project, $id, $name): string {
+            $locked = $this->lockProject($project);
+            $task = $this->requireTask($locked, $id);
+
+            if ($task->name !== $name && ! $task->update(['name' => $name])) {
+                throw new PersistenceException('The task rename was not confirmed.');
+            }
+
+            return $task->name;
+        });
     }
 
     public function delete(Project $project, int $id): void
     {
         DB::transaction(function () use ($project, $id): void {
             $locked = $this->lockProject($project);
-            $this->find($locked, $id)->delete();
+            if (! $this->requireTask($locked, $id)->delete()) {
+                throw new PersistenceException('The task deletion was not confirmed.');
+            }
+
             $this->savePositions($this->ordered($locked));
         });
     }
@@ -64,7 +82,14 @@ class TaskRepository
 
     private function lockProject(Project $project): Project
     {
-        return Project::query()->lockForUpdate()->findOrFail($project->id);
+        return Project::query()->lockForUpdate()->find($project->id)
+            ?? throw new ModelNotFoundException('Project not found.');
+    }
+
+    private function requireTask(Project $project, int $id): Task
+    {
+        return $this->find($project, $id)
+            ?? throw new ModelNotFoundException('Task not found in this project.');
     }
 
     private function savePositions(iterable $tasks): void
@@ -72,8 +97,8 @@ class TaskRepository
         $priority = 1;
 
         foreach ($tasks as $task) {
-            if ($task->priority !== $priority) {
-                $task->update(['priority' => $priority]);
+            if ($task->priority !== $priority && ! $task->update(['priority' => $priority])) {
+                throw new PersistenceException('The task priority save was not confirmed.');
             }
 
             $priority++;
