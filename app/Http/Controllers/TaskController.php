@@ -7,6 +7,7 @@ use App\Models\Project;
 use App\Models\Task;
 use App\Repositories\ProjectRepository;
 use App\Repositories\TaskRepository;
+use App\Support\UiText;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -29,7 +30,7 @@ class TaskController extends Controller
         if ($project === null) {
             return response()->view('tasks', [
                 'active' => null,
-                'notification' => 'No projects are available.',
+                'notification' => UiText::NO_PROJECTS,
             ], Response::HTTP_NOT_FOUND);
         }
 
@@ -52,7 +53,7 @@ class TaskController extends Controller
         try {
             $this->tasksRepository->create($project, $name);
         } catch (PersistenceException|PDOException $exception) {
-            $response = $this->taskWriteErrorResponse($request, $project, $exception, 'The task could not be created.');
+            $response = $this->taskWriteErrorResponse($request, $project, $exception, UiText::TASK_CREATE_FAILED);
 
             return $response instanceof RedirectResponse ? $response->withInput(['name' => $name]) : $response;
         }
@@ -68,7 +69,7 @@ class TaskController extends Controller
         try {
             $savedName = $this->tasksRepository->rename($project, $task, $name);
         } catch (PersistenceException|PDOException $exception) {
-            return $this->taskWriteErrorResponse($request, $project, $exception, 'The task could not be renamed.');
+            return $this->taskWriteErrorResponse($request, $project, $exception, UiText::TASK_RENAME_FAILED);
         }
 
         if ($request->expectsJson()) {
@@ -84,7 +85,7 @@ class TaskController extends Controller
         try {
             $this->tasksRepository->delete($project, $task);
         } catch (PersistenceException|PDOException $exception) {
-            return $this->taskWriteErrorResponse($request, $project, $exception, 'The task could not be deleted.');
+            return $this->taskWriteErrorResponse($request, $project, $exception, UiText::TASK_DELETE_FAILED);
         }
 
         return to_route('projects.show', $project->getNameForRoute());
@@ -100,7 +101,7 @@ class TaskController extends Controller
         try {
             $this->tasksRepository->reorder($project, (int) $order['task_id'], (int) $order['position']);
         } catch (PersistenceException|PDOException $exception) {
-            return $this->taskWriteErrorResponse($request, $project, $exception, 'The task order could not be saved.');
+            return $this->taskWriteErrorResponse($request, $project, $exception, UiText::TASK_ORDER_SAVE_FAILED);
         }
 
         return response()->noContent();
@@ -109,7 +110,7 @@ class TaskController extends Controller
     private function requireTask(Project $project, int $id): Task
     {
         $task = $this->tasksRepository->find($project, $id);
-        abort_if($task === null, Response::HTTP_NOT_FOUND, 'Task not found in this project.');
+        abort_if($task === null, Response::HTTP_NOT_FOUND, UiText::TASK_NOT_FOUND);
 
         return $task;
     }

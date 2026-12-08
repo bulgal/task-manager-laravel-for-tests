@@ -8,6 +8,12 @@ const HTTP_NO_CONTENT = 204;
 const HTTP_NOT_FOUND = 404;
 const HTTP_UNPROCESSABLE_ENTITY = 422;
 
+const RENAME_ERROR = 'The name could not be confirmed. Try saving again.';
+const ORDER_SAVE_ERROR = 'The task order could not be saved.';
+const SAVING_ORDER = 'Saving order';
+const ORDER_SAVED = 'Order saved';
+const LIST_RELOADED = 'The task list changed. The saved list has been reloaded.';
+
 setupErrorPopup();
 setupProjectPicker();
 taskList.querySelectorAll('.inline-task-form').forEach(setupTaskEditor);
@@ -69,7 +75,6 @@ function setupProjectPicker() {
 }
 
 function setupTaskEditor(form) {
-    const renameError = 'The name could not be confirmed. Try saving again.';
     const row = form.closest('.task');
     const name = row.querySelector('.task-name');
     const edit = row.querySelector('[data-edit-task]');
@@ -116,18 +121,18 @@ function setupTaskEditor(form) {
                     feedback.textContent = nameError;
                     input.setAttribute('aria-invalid', 'true');
                 }
-                showErrorPopup(nameError || responseMessage(result, renameError));
+                showErrorPopup(nameError || responseMessage(result, RENAME_ERROR));
                 return;
             }
 
             if (typeof result?.name !== 'string') {
-                showErrorPopup(renameError);
+                showErrorPopup(RENAME_ERROR);
                 return;
             }
             name.textContent = result.name;
             setEditing(false);
         } catch {
-            showErrorPopup(renameError);
+            showErrorPopup(RENAME_ERROR);
         } finally {
             input.readOnly = submit.disabled = cancel.disabled = false;
             if (!form.hidden) input.focus();
@@ -195,10 +200,9 @@ function setupTaskOrdering(list) {
     async function saveOrder(movedTask, previous) {
         saving = true;
         hideErrorPopup();
-        status.textContent = 'Saving order';
+        status.textContent = SAVING_ORDER;
         list.setAttribute('aria-busy', 'true');
 
-        const fallback = 'The task order could not be saved.';
         try {
             const position = [...list.children].indexOf(movedTask) + 1;
             const response = await sendJson(list.dataset.orderUrl, 'PUT', {
@@ -207,20 +211,20 @@ function setupTaskOrdering(list) {
             });
 
             if (response.status === HTTP_NO_CONTENT) {
-                status.textContent = 'Order saved';
+                status.textContent = ORDER_SAVED;
                 return;
             }
 
             if (response.status === HTTP_NOT_FOUND || response.status === HTTP_UNPROCESSABLE_ENTITY) {
-                sessionStorage.setItem(orderErrorKey, 'The task list changed. The saved list has been reloaded.');
+                sessionStorage.setItem(orderErrorKey, LIST_RELOADED);
                 window.location.reload();
                 return;
             }
 
             const result = await response.json().catch(() => null);
-            restoreOrder(previous, responseMessage(result, fallback));
+            restoreOrder(previous, responseMessage(result, ORDER_SAVE_ERROR));
         } catch {
-            restoreOrder(previous, fallback);
+            restoreOrder(previous, ORDER_SAVE_ERROR);
         } finally {
             saving = false;
             list.removeAttribute('aria-busy');

@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Collection;
 
 class ProjectRepository
 {
+    private const PROJECT_INSERT_UNCONFIRMED = 'The project insert was not confirmed.';
+
     public function default(): ?Project
     {
         return Project::query()->orderBy('id')->first();
@@ -28,7 +30,7 @@ class ProjectRepository
         $project = Project::query()->firstOrCreate(['name' => $name]);
 
         if (!$project->exists) {
-            throw new PersistenceException('The project insert was not confirmed.');
+            throw new PersistenceException(self::PROJECT_INSERT_UNCONFIRMED);
         }
     }
 }

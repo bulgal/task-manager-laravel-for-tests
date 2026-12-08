@@ -2,6 +2,7 @@
 
 use App\Models\Project;
 use App\Repositories\ProjectRepository;
+use App\Support\UiText;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -21,7 +22,7 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->map(fn (ModelNotFoundException $exception) => $exception->getModel() === Project::class
-            ? new NotFoundHttpException('Project not found.', $exception)
+            ? new NotFoundHttpException(UiText::PROJECT_NOT_FOUND, $exception)
             : $exception);
 
         $exceptions->shouldRenderJsonWhen(
@@ -41,6 +42,6 @@ return Application::configure(basePath: dirname(__DIR__))
                 ? to_route('projects.show', $project->getNameForRoute(), Response::HTTP_SEE_OTHER)
                 : to_route('home', [], Response::HTTP_SEE_OTHER);
 
-            return $response->with('notification', $exception->getMessage() ?: 'Page not found.');
+            return $response->with('notification', $exception->getMessage() ?: UiText::PAGE_NOT_FOUND);
         });
     })->create();

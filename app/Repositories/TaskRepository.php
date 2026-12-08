@@ -5,6 +5,7 @@ namespace App\Repositories;
 use App\Exceptions\PersistenceException;
 use App\Models\Project;
 use App\Models\Task;
+use App\Support\UiText;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
@@ -12,6 +13,11 @@ use Illuminate\Validation\ValidationException;
 
 class TaskRepository
 {
+    private const TASK_INSERT_UNCONFIRMED = 'The task insert was not confirmed.';
+    private const TASK_RENAME_UNCONFIRMED = 'The task rename was not confirmed.';
+    private const TASK_DELETE_UNCONFIRMED = 'The task deletion was not confirmed.';
+    private const TASK_PRIORITY_SAVE_UNCONFIRMED = 'The task priority save was not confirmed.';
+
     public function ordered(Project $project): Collection
     {
         return $project->tasks()->orderBy('priority')->orderBy('id')->get();
@@ -32,7 +38,7 @@ class TaskRepository
             ]);
 
             if (!$task->exists) {
-                throw new PersistenceException('The task insert was not confirmed.');
+                throw new PersistenceException(self::TASK_INSERT_UNCONFIRMED);
             }
         });
     }
@@ -44,7 +50,7 @@ class TaskRepository
             $task = $this->requireTask($locked, $id);
 
             if ($task->name !== $name && !$task->update(['name' => $name])) {
-                throw new PersistenceException('The task rename was not confirmed.');
+                throw new PersistenceException(self::TASK_RENAME_UNCONFIRMED);
             }
 
             return $task->name;
@@ -57,7 +63,7 @@ class TaskRepository
             $locked = $this->lockProject($project);
             $task = $this->requireTask($locked, $id);
             if (!$task->delete()) {
-                throw new PersistenceException('The task deletion was not confirmed.');
+                throw new PersistenceException(self::TASK_DELETE_UNCONFIRMED);
             }
 
             $locked->tasks()->where('priority', '>', $task->priority)->decrement('priority');
@@ -73,7 +79,7 @@ class TaskRepository
 
             if ($position < 1 || $position > $locked->tasks()->count()) {
                 throw ValidationException::withMessages([
-                    'position' => 'The task position is outside the current list.',
+                    'position' => UiText::TASK_POSITION_OUT_OF_RANGE,
                 ]);
             }
 
@@ -88,7 +94,7 @@ class TaskRepository
             }
 
             if (!$task->update(['priority' => $position])) {
-                throw new PersistenceException('The task priority save was not confirmed.');
+                throw new PersistenceException(self::TASK_PRIORITY_SAVE_UNCONFIRMED);
             }
         });
     }
@@ -96,12 +102,12 @@ class TaskRepository
     private function lockProject(Project $project): Project
     {
         return Project::query()->lockForUpdate()->find($project->id)
-            ?? throw new ModelNotFoundException('Project not found.');
+            ?? throw new ModelNotFoundException(UiText::PROJECT_NOT_FOUND);
     }
 
     private function requireTask(Project $project, int $id): Task
     {
         return $this->find($project, $id)
-            ?? throw new ModelNotFoundException('Task not found in this project.');
+            ?? throw new ModelNotFoundException(UiText::TASK_NOT_FOUND);
     }
 }

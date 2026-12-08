@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\TaskController;
+use App\Support\UiText;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Route;
 
@@ -13,4 +14,4 @@ Route::prefix('projects/{project:name}')->group(function (): void {
     Route::delete('tasks/{task}', [TaskController::class, 'destroy'])->whereNumber('task')->name('tasks.destroy');
 });
 
-Route::fallback(static fn () => abort(Response::HTTP_NOT_FOUND, 'Page not found.'));
+Route::fallback(static fn () => abort(Response::HTTP_NOT_FOUND, UiText::PAGE_NOT_FOUND));
