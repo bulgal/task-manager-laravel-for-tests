@@ -49,7 +49,7 @@
     </div>
     <p id="order-status" class="visually-hidden" role="status"></p>
 
-    <ol @class(['list-group', 'list-group-numbered' => $tasks->isNotEmpty()]) id="task-list"
+    <ul class="list-group" id="task-list"
         data-order-url="{{ route('tasks.order', $active->getNameForRoute()) }}">
         @forelse ($tasks as $task)
             <li class="task list-group-item d-flex flex-wrap align-items-center gap-2" data-id="{{ $task->id }}">
@@ -79,6 +79,6 @@
         @empty
             <li class="list-group-item text-body-secondary">{{ UiText::NO_TASKS }}</li>
         @endforelse
-    </ol>
+    </ul>
 @endsection
 @endif

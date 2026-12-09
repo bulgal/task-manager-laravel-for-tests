@@ -17,3 +17,13 @@ docker compose exec app php artisan migrate --force --seed
 ```
 
 Open [localhost:8088](http://localhost:8088).
+
+## Local development
+
+Compose mounts the Laravel source and public assets from your checkout. Save a
+PHP, Blade, CSS, or JavaScript change and refresh the page in your browser.
+
+If the app container was created before the mounts were added, apply them once
+with `docker compose up -d --no-deps app`. Rebuild the app image with
+`docker compose up -d --build app` when Composer dependencies or the Dockerfile
+change. Run migrations separately after adding one.
